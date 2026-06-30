@@ -1,0 +1,73 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Python runtime artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Virtual environments and local package state
+.venv/
+venv/
+env/
+ENV/
+pip-wheel-metadata/
+*.egg-info/
+
+# Local logs, runtime output, and temporary files
+logs/
+*.log
+*.out
+*.err
+tmp/
+temp/
+cache/
+.cache/
+result/
+results/
+output/
+outputs/
+artifacts/
+
+# Project data, downloaded papers, parsed TEI, and model/index artifacts
+data/
+*.pdf
+*.tei.xml
+*.sqlite
+*.sqlite3
+*.db
+*.duckdb
+*.pkl
+*.pickle
+*.faiss
+
+# Tests excluded by project publishing policy
+tests/
+test_*.py
+*_test.py
+
+# Planning, implementation notes, and agent process files
+*方案*.md
+*计划*.md
+task_plan.md
+findings.md
+progress.md
+docs/superpowers/
+.agents/
+.codex/
+
+# Editor, OS, and accidental local directories
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+%SystemDrive%/

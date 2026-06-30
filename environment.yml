@@ -1,0 +1,26 @@
+name: literature-kb
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - fastapi>=0.110
+      - uvicorn[standard]>=0.27
+      - pydantic>=2.6
+      - pydantic-settings>=2.2
+      - sqlalchemy>=2.0
+      - pymysql>=1.1
+      - cryptography>=42.0
+      - httpx>=0.27
+      - lxml>=5.0
+      - opensearch-py>=2.4
+      - sentence-transformers>=2.6
+      - gliner>=0.2.7
+      - torch
+      - transformers
+      - scikit-learn>=1.4
+      - openai>=1.30
+      - streamlit>=1.32
+      - python-dotenv>=1.0
+      - pytest>=8.0
