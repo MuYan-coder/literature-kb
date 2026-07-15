@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from extraction.models import ExtractionStats
+from extraction.models import ExtractionPreview, ExtractionStats
 from pipelines.extract_entities import extract_entities_from_chunks
 from pipelines.extract_knowledge_units import extract_knowledge_units_from_chunks
 
@@ -18,6 +18,7 @@ def run_extraction_pipeline(
     paper_id: str | None = None,
     dry_run: bool = False,
     reprocess: bool = False,
+    preview: ExtractionPreview | None = None,
 ) -> ExtractionStats:
     normalized_stage = str(stage).strip().lower()
     kwargs = {
@@ -26,6 +27,8 @@ def run_extraction_pipeline(
         "dry_run": dry_run,
         "reprocess": reprocess,
     }
+    if preview is not None:
+        kwargs["preview"] = preview
 
     if normalized_stage == ENTITY_STAGE:
         return extract_entities_from_chunks(**kwargs)

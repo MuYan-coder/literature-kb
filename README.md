@@ -238,6 +238,18 @@ python -B scripts/init_app_tables.py --execute
 
 实体阶段使用 GLiNER，从 `abstract` 和 `body` chunks 中抽取技术实体，写入 `literature_kb_entities` 与 `literature_kb_entity_mentions`。知识单元阶段读取已有实体 mentions，调用 OpenAI-compatible LLM 抽取研究问题、技术方法、关键瓶颈、未来方向、结论判断等知识单元，并写入 `literature_kb_knowledge_units` 和 `literature_kb_knowledge_unit_entities`。
 
+#### Entity Quality Filtering
+
+After GLiNER returns candidate entities, the pipeline applies deterministic post-processing:
+
+- filters document artifacts such as `Scheme 3` and `manuscript`
+- filters bare generic terms such as `yields`, `substrate`, and `barrier`
+- filters unit/value-only expressions such as `kcal/mol`
+- corrects common type errors such as `DTBP -> 材料对象`
+- applies per-type confidence thresholds
+
+Raw entity mentions are still preserved as evidence-level records when accepted. The Streamlit UI shows an `Entities Summary` table for unique entities and raw mention tables for traceability.
+
 建议先跑 dry-run 检查统计和模型配置：
 
 ```bash

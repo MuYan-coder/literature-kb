@@ -35,6 +35,15 @@ WORKFLOW_TIMEOUT_SECONDS = 600.0
 DEFAULT_PAPER_SYNC_DRY_RUN = False
 DEFAULT_PAPER_SYNC_NEW_ONLY = True
 DEFAULT_EXTRACTION_DRY_RUN = True
+DEFAULT_EXTRACTION_PREVIEW_LIMIT = 200
+EXTRACTION_PREVIEW_TABLES = (
+    ("entities", "Entities"),
+    ("entity_mentions", "Entity Mentions"),
+    ("knowledge_units", "Knowledge Units"),
+    ("unit_entity_links", "Unit-Entity Links"),
+    ("latent_concepts", "Latent Concepts"),
+    ("latent_concept_units", "Latent Concept Units"),
+)
 
 
 def clean_optional_value(value: Any) -> Any | None:
@@ -101,6 +110,7 @@ def build_extraction_payload(
         "stage": str(stage).strip().lower(),
         "dry_run": bool(dry_run),
         "reprocess": bool(reprocess),
+        "preview_limit": DEFAULT_EXTRACTION_PREVIEW_LIMIT,
     }
     if limit is not None:
         payload["limit"] = int(limit)
@@ -111,7 +121,7 @@ def build_extraction_payload(
 
 
 def build_latent_discovery_payload(limit: int | None, dry_run: bool) -> dict[str, Any]:
-    payload: dict[str, Any] = {"dry_run": bool(dry_run)}
+    payload: dict[str, Any] = {"dry_run": bool(dry_run), "preview_limit": DEFAULT_EXTRACTION_PREVIEW_LIMIT}
     if limit is not None:
         payload["limit"] = int(limit)
     return payload
@@ -119,6 +129,84 @@ def build_latent_discovery_payload(limit: int | None, dry_run: bool) -> dict[str
 
 def format_extraction_stage(stage: str) -> str:
     return EXTRACTION_STAGE_LABELS.get(stage, stage)
+
+
+def build_extraction_preview_tables(payload: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]], bool]]:
+    preview = payload.get("preview")
+    if not isinstance(preview, dict):
+        return []
+
+    truncated = preview.get("truncated")
+    if not isinstance(truncated, dict):
+        truncated = {}
+
+    tables: list[tuple[str, list[dict[str, Any]], bool]] = []
+    for key, label in EXTRACTION_PREVIEW_TABLES:
+        rows = preview.get(key) or []
+        if rows:
+            tables.append((label, list(rows), bool(truncated.get(key))))
+    return tables
+
+
+def build_entity_summary_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    preview = payload.get("preview")
+    if not isinstance(preview, dict):
+        return []
+
+    entities = preview.get("entities") or []
+    grouped: dict[str, dict[str, Any]] = {}
+    chunk_ids_by_entity: dict[str, set[str]] = {}
+    confidence_by_entity: dict[str, float] = {}
+
+    for row in entities:
+        if not isinstance(row, dict):
+            continue
+        entity_id = clean_optional_value(row.get("entity_id"))
+        if entity_id is None:
+            continue
+        entity_key = str(entity_id)
+        summary = grouped.setdefault(
+            entity_key,
+            {
+                "entity_id": entity_key,
+                "canonical_name": str(clean_optional_value(row.get("canonical_name")) or ""),
+                "entity_type": str(clean_optional_value(row.get("entity_type")) or ""),
+                "mention_count": 0,
+                "chunk_count": 0,
+                "max_confidence": None,
+            },
+        )
+        summary["mention_count"] += 1
+
+        chunk_id = clean_optional_value(row.get("chunk_id"))
+        if chunk_id is not None:
+            chunk_ids_by_entity.setdefault(entity_key, set()).add(str(chunk_id))
+
+        confidence = _numeric_confidence(row.get("confidence"))
+        if confidence is not None:
+            confidence_by_entity[entity_key] = max(confidence_by_entity.get(entity_key, confidence), confidence)
+
+    rows = list(grouped.values())
+    for row in rows:
+        entity_id = row["entity_id"]
+        row["chunk_count"] = len(chunk_ids_by_entity.get(entity_id, set()))
+        if entity_id in confidence_by_entity:
+            row["max_confidence"] = round(confidence_by_entity[entity_id], 4)
+
+    return sorted(rows, key=lambda row: (-int(row["mention_count"]), str(row["canonical_name"])))
+
+
+def _numeric_confidence(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def build_extraction_stats_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in payload.items() if key != "preview"}
 
 
 def build_result_heading(position: int, result: dict[str, Any]) -> str:
@@ -280,6 +368,25 @@ def render_workflow_response(st, title: str, payload: dict[str, Any]) -> None:
     else:
         st.success(f"{title}: {status}")
     st.json(payload)
+
+
+def render_extraction_response(st, title: str, payload: dict[str, Any]) -> None:
+    render_workflow_response(st, title, build_extraction_stats_payload(payload))
+    tables = build_extraction_preview_tables(payload)
+    summary_rows = build_entity_summary_rows(payload)
+    if not tables and not summary_rows:
+        return
+
+    if summary_rows:
+        st.subheader("Entities Summary")
+        st.dataframe(summary_rows, use_container_width=True)
+
+    st.subheader("Extracted Data")
+    for label, rows, truncated in tables:
+        st.markdown(f"**{label}**")
+        st.dataframe(rows, use_container_width=True)
+        if truncated:
+            st.caption(f"{label}: preview limited to {len(rows)} rows")
 
 
 def render_search_page(st, api_base_url: str) -> None:
@@ -473,7 +580,7 @@ def render_extraction_page(st, api_base_url: str) -> None:
                 except Exception as exc:
                     st.error(f"Extraction failed: {format_search_exception(exc)}")
                 else:
-                    render_workflow_response(st, "Extraction", response)
+                    render_extraction_response(st, "Extraction", response)
 
     with latent_col:
         with st.container(border=True):
@@ -495,7 +602,7 @@ def render_extraction_page(st, api_base_url: str) -> None:
                 except Exception as exc:
                     st.error(f"Latent discovery failed: {format_search_exception(exc)}")
                 else:
-                    render_workflow_response(st, "Latent Concepts", response)
+                    render_extraction_response(st, "Latent Concepts", response)
 
 
 def main() -> None:

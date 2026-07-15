@@ -6,7 +6,7 @@ from core.config import Settings, get_settings
 from db.app_mysql import create_app_engine
 from extraction import repositories
 from extraction.linker import KnowledgeUnitEntityLinker
-from extraction.models import ExtractionStats
+from extraction.models import ExtractionPreview, ExtractionStats
 from extraction.unit_extractor import KnowledgeUnitExtractor
 
 
@@ -25,6 +25,7 @@ def extract_knowledge_units_from_chunks(
     paper_id: str | None = None,
     dry_run: bool = False,
     reprocess: bool = False,
+    preview: ExtractionPreview | None = None,
 ) -> ExtractionStats:
     active_settings = settings or get_settings()
     active_repository = repository or repositories
@@ -42,6 +43,7 @@ def extract_knowledge_units_from_chunks(
             paper_id=paper_id,
             dry_run=dry_run,
             reprocess=reprocess,
+            preview=preview,
         )
 
     engine = app_engine or create_app_engine(active_settings)
@@ -58,6 +60,7 @@ def extract_knowledge_units_from_chunks(
                 paper_id=paper_id,
                 dry_run=dry_run,
                 reprocess=reprocess,
+                preview=preview,
             )
     finally:
         if owns_engine:
@@ -75,6 +78,7 @@ def _extract_knowledge_units_with_connection(
     paper_id: str | None,
     dry_run: bool,
     reprocess: bool,
+    preview: ExtractionPreview | None,
 ) -> ExtractionStats:
     table_prefix = settings.app_table_prefix
     chunks = repository.read_extraction_chunks(
@@ -104,12 +108,16 @@ def _extract_knowledge_units_with_connection(
             for unit in units:
                 if not dry_run:
                     repository.upsert_knowledge_unit(connection, table_prefix, chunk, unit)
+                if preview is not None:
+                    preview.add_knowledge_unit(chunk, unit)
                 stats.inserted_knowledge_units += 1
 
                 links = list(linker.link(unit, entity_mentions))
                 for link in links:
                     if not dry_run:
                         repository.insert_unit_entity_link(connection, table_prefix, link)
+                    if preview is not None:
+                        preview.add_unit_entity_link(link)
                     stats.inserted_unit_entity_links += 1
 
             if not dry_run:

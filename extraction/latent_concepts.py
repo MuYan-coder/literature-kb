@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 import math
@@ -27,6 +27,7 @@ LATENT_SOURCE_UNIT_TYPES: tuple[str, ...] = (
     KNOWLEDGE_UNIT_TYPES[6],
 )
 MIN_PAPERS_PER_CLUSTER = 2
+LATENT_PREVIEW_COLLECTIONS = ("latent_concepts", "latent_concept_units")
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,59 @@ class LatentDiscoveryStats:
 
     def to_dict(self) -> dict[str, int | str]:
         return asdict(self)
+
+
+@dataclass
+class LatentConceptPreview:
+    max_items: int = 200
+    latent_concepts: list[dict[str, Any]] = field(default_factory=list)
+    latent_concept_units: list[dict[str, Any]] = field(default_factory=list)
+    truncated: dict[str, bool] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.max_items = int(self.max_items)
+        for collection in LATENT_PREVIEW_COLLECTIONS:
+            self.truncated.setdefault(collection, False)
+
+    def add_concept(self, concept: LatentConceptRecord) -> None:
+        self._add(
+            "latent_concepts",
+            {
+                "concept_id": concept.concept_id,
+                "concept_name": concept.concept_name,
+                "description": concept.description,
+                "source_unit_count": concept.source_unit_count,
+                "paper_count": concept.paper_count,
+                "confidence": concept.confidence,
+                "review_status": concept.review_status,
+            },
+        )
+
+    def add_link(self, link: LatentConceptUnitLink) -> None:
+        self._add(
+            "latent_concept_units",
+            {
+                "concept_id": link.concept_id,
+                "unit_id": link.unit_id,
+                "paper_id": link.paper_id,
+                "unit_type": link.unit_type,
+                "similarity": link.similarity,
+            },
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "latent_concepts": list(self.latent_concepts),
+            "latent_concept_units": list(self.latent_concept_units),
+            "truncated": {collection: bool(self.truncated.get(collection)) for collection in LATENT_PREVIEW_COLLECTIONS},
+        }
+
+    def _add(self, collection: str, item: dict[str, Any]) -> None:
+        rows = getattr(self, collection)
+        if self.max_items <= 0 or len(rows) >= self.max_items:
+            self.truncated[collection] = True
+            return
+        rows.append(item)
 
 
 class SklearnClusterer:
@@ -242,6 +296,7 @@ def discover_latent_concepts(
     writer: Any | None = None,
     limit: int | None = None,
     dry_run: bool = False,
+    preview: LatentConceptPreview | None = None,
 ) -> LatentDiscoveryStats:
     active_settings = settings or get_settings()
     active_reader = unit_reader or read_latent_source_units
@@ -261,6 +316,7 @@ def discover_latent_concepts(
             writer=active_writer,
             limit=limit,
             dry_run=dry_run,
+            preview=preview,
         )
 
     engine = app_engine or create_app_engine(active_settings)
@@ -277,6 +333,7 @@ def discover_latent_concepts(
                 writer=active_writer,
                 limit=limit,
                 dry_run=dry_run,
+                preview=preview,
             )
     finally:
         if owns_engine:
@@ -326,6 +383,7 @@ def _discover_latent_concepts_with_connection(
     writer: Any,
     limit: int | None,
     dry_run: bool,
+    preview: LatentConceptPreview | None,
 ) -> LatentDiscoveryStats:
     table_prefix = settings.app_table_prefix
     units = list(unit_reader(connection, table_prefix, limit=limit))
@@ -369,11 +427,19 @@ def _discover_latent_concepts_with_connection(
         stats.inserted_concepts += 1
         stats.inserted_links += len(links)
         if dry_run:
+            if preview is not None:
+                preview.add_concept(concept)
+                for link in links:
+                    preview.add_link(link)
             continue
 
         writer.upsert_latent_concept(connection, table_prefix, concept)
+        if preview is not None:
+            preview.add_concept(concept)
         for link in links:
             writer.insert_latent_concept_unit(connection, table_prefix, link)
+            if preview is not None:
+                preview.add_link(link)
 
     return stats
 
